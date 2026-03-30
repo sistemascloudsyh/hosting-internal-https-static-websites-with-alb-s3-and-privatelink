@@ -11,7 +11,7 @@ Basada en: [AWS Blog — Hosting Internal HTTPS Static Websites with ALB, S3, an
 Usuarios internos / On-premises
         │  (Direct Connect / Site-to-Site VPN / Client VPN)
         ▼
-  [Route 53 PHZ]  portal.example.com → ALB DNS
+  [Route 53 PHZ]  portal.example.local → ALB DNS
         │
         ▼
 ┌─────────────────────────── VPC (10.10.0.0/16) ───────────────────────────┐
@@ -28,7 +28,7 @@ Usuarios internos / On-premises
 └──────────────────────────────┼────────────────────────────────────────────┘
                                │ (AWS backbone)
                                ▼
-                    [S3 Bucket]  portal.example.com
+                    [S3 Bucket]  portal.example.local
                     (acceso solo desde VPCE)
 ```
 
@@ -104,10 +104,10 @@ chmod +x register-targets.sh
 
 ```bash
 chmod +x upload-website.sh
-./upload-website.sh ./website portal.example.com
+./upload-website.sh ./website portal.example.local
 ```
 
-Reemplaza `portal.example.com` con tu dominio real.
+Reemplaza `portal.example.local` con tu dominio real.
 
 ### 5. Configurar /etc/hosts para resolver el dominio
 
@@ -162,7 +162,7 @@ En la consola de AWS, navega a **EC2 → Target Groups** y confirma que los targ
 Desde un recurso con acceso privado al VPC (EC2, instancia on-premises, etc.):
 
 ```bash
-curl -v https://portal.example.com
+curl -v https://portal.example.local
 ```
 
 ---
@@ -193,7 +193,7 @@ Para eliminar todos los recursos:
 
 ```bash
 # 1. Vaciar el bucket S3 primero (CloudFormation no puede eliminar buckets con contenido)
-aws s3 rm s3://portal.example.com --recursive
+aws s3 rm s3://portal.example.local --recursive
 
 # 2. Eliminar el stack
 aws cloudformation delete-stack \

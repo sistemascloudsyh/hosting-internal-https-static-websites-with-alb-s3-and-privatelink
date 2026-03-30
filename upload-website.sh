@@ -2,7 +2,7 @@
 # Sube el contenido del sitio web estático al bucket S3.
 # Uso: ./upload-website.sh <ruta-local> <bucket-name>
 #
-# Ejemplo: ./upload-website.sh ./website portal.example.com
+# Ejemplo: ./upload-website.sh ./website portal.example.local
 
 set -euo pipefail
 

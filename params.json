@@ -1,7 +1,7 @@
 [
   {
     "ParameterKey": "DomainName",
-    "ParameterValue": "portal.example.com"
+    "ParameterValue": "portal.example.local"
   },
   {
     "ParameterKey": "AcmCertificateArn",

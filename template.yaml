@@ -7,7 +7,7 @@ Description: >
 Parameters:
   DomainName:
     Type: String
-    Description: "FQDN del sitio web (ej: portal.example.com). Debe coincidir con el certificado ACM y el nombre del bucket S3."
+    Description: "FQDN del sitio web (ej: portal.example.local). Debe coincidir con el certificado ACM y el nombre del bucket S3."
 
   AcmCertificateArn:
     Type: String
