@@ -43,6 +43,24 @@ Parameters:
     Default: "10.10.4.0/24"
     Description: "CIDR subnet ALB - AZ 2."
 
+  SubnetVpnCidr:
+    Type: String
+    Default: "10.10.5.0/24"
+    Description: "CIDR subnet para el Client VPN endpoint (una AZ es suficiente)."
+
+  ClientVpnCidr:
+    Type: String
+    Default: "10.20.0.0/22"
+    Description: "CIDR pool asignado a los clientes VPN (no debe solapar con el VPC)."
+
+  ClientVpnServerCertArn:
+    Type: String
+    Description: "ARN del certificado ACM del servidor VPN (generado con certs/generate-certs.sh)."
+
+  ClientVpnClientCertArn:
+    Type: String
+    Description: "ARN del certificado ACM del cliente VPN (generado con certs/generate-certs.sh)."
+
 Resources:
 
   # -------------------------------------------------------
@@ -82,6 +100,104 @@ Resources:
       Tags:
         - Key: Name
           Value: !Sub "${AWS::StackName}-subnet-vpce-az2"
+
+  # -------------------------------------------------------
+  # Subnet para el Client VPN (1 AZ es suficiente)
+  # -------------------------------------------------------
+  SubnetVpn:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: !Ref SubnetVpnCidr
+      AvailabilityZone: !Select [0, !GetAZs ""]
+      MapPublicIpOnLaunch: false
+      Tags:
+        - Key: Name
+          Value: !Sub "${AWS::StackName}-subnet-vpn"
+
+  RouteTableVpn:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref Vpc
+      Tags:
+        - Key: Name
+          Value: !Sub "${AWS::StackName}-rt-vpn"
+
+  RtAssocVpn:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref SubnetVpn
+      RouteTableId: !Ref RouteTableVpn
+
+  # -------------------------------------------------------
+  # Security Group: Client VPN Endpoint
+  # -------------------------------------------------------
+  SgClientVpn:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: "SG para el Client VPN Endpoint"
+      VpcId: !Ref Vpc
+      SecurityGroupEgress:
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: !Ref VpcCidr
+          Description: "HTTPS hacia el VPC (ALB)"
+      Tags:
+        - Key: Name
+          Value: !Sub "${AWS::StackName}-sg-client-vpn"
+
+  # Permitir que el ALB reciba tráfico desde clientes VPN
+  SgAlbIngressFromVpn:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId: !Ref SgAlb
+      IpProtocol: tcp
+      FromPort: 443
+      ToPort: 443
+      CidrIp: !Ref ClientVpnCidr
+      Description: "HTTPS desde clientes VPN"
+
+  # -------------------------------------------------------
+  # Client VPN Endpoint (mutual TLS)
+  # -------------------------------------------------------
+  ClientVpnEndpoint:
+    Type: AWS::EC2::ClientVpnEndpoint
+    Properties:
+      Description: !Sub "${AWS::StackName} - Client VPN"
+      ClientCidrBlock: !Ref ClientVpnCidr
+      ServerCertificateArn: !Ref ClientVpnServerCertArn
+      AuthenticationOptions:
+        - Type: certificate-authentication
+          MutualAuthentication:
+            ClientRootCertificateChainArn: !Ref ClientVpnClientCertArn
+      ConnectionLogOptions:
+        Enabled: false
+      SplitTunnel: true
+      VpcId: !Ref Vpc
+      SecurityGroupIds:
+        - !Ref SgClientVpn
+      TransportProtocol: udp
+      VpnPort: 443
+      Tags:
+        - Key: Name
+          Value: !Sub "${AWS::StackName}-client-vpn"
+
+  # Asociar el endpoint a la subnet VPN
+  ClientVpnNetworkAssoc:
+    Type: AWS::EC2::ClientVpnTargetNetworkAssociation
+    Properties:
+      ClientVpnEndpointId: !Ref ClientVpnEndpoint
+      SubnetId: !Ref SubnetVpn
+
+  # Autorizar a los clientes VPN a acceder al CIDR del VPC
+  ClientVpnAuthRule:
+    Type: AWS::EC2::ClientVpnAuthorizationRule
+    Properties:
+      ClientVpnEndpointId: !Ref ClientVpnEndpoint
+      TargetNetworkCidr: !Ref VpcCidr
+      AuthorizeAllGroups: true
+      Description: "Acceso completo al VPC para clientes VPN"
 
   # -------------------------------------------------------
   # Subnets para el ALB (2 AZs)
@@ -372,3 +488,11 @@ Outputs:
   TargetGroupArn:
     Description: "ARN del Target Group (registrar IPs del VPCE con register-targets.sh)"
     Value: !Ref AlbTargetGroup
+
+  ClientVpnEndpointId:
+    Description: "ID del Client VPN Endpoint"
+    Value: !Ref ClientVpnEndpoint
+
+  SubnetVpnId:
+    Description: "Subnet del Client VPN"
+    Value: !Ref SubnetVpn

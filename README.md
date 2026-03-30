@@ -70,15 +70,56 @@ Abre `params.json` y reemplaza los valores con los tuyos:
 | Parámetro | Descripción |
 |---|---|
 | `DomainName` | FQDN del sitio (ej: `portal.example.local`) |
-| `AcmCertificateArn` | ARN del certificado ACM importado |
+| `AcmCertificateArn` | ARN del certificado ACM del servidor ALB |
 | `AllowedCidr` | CIDR de la red interna que accede al ALB |
 | `VpcCidr` | CIDR del VPC (default: `10.10.0.0/16`) |
 | `SubnetVpce1Cidr` | Subnet VPCE AZ1 (default: `10.10.1.0/24`) |
 | `SubnetVpce2Cidr` | Subnet VPCE AZ2 (default: `10.10.2.0/24`) |
 | `SubnetAlb1Cidr` | Subnet ALB AZ1 (default: `10.10.3.0/24`) |
 | `SubnetAlb2Cidr` | Subnet ALB AZ2 (default: `10.10.4.0/24`) |
+| `SubnetVpnCidr` | Subnet Client VPN (default: `10.10.5.0/24`) |
+| `ClientVpnCidr` | Pool de IPs para clientes VPN (default: `10.20.0.0/22`) |
+| `ClientVpnServerCertArn` | ARN del certificado ACM del servidor VPN |
+| `ClientVpnClientCertArn` | ARN del certificado ACM del cliente VPN |
 
-### 2. Desplegar el stack
+### 2. Generar e importar los certificados en ACM
+
+El stack necesita **tres certificados** distintos en ACM:
+
+```bash
+cd certs/
+chmod +x generate-certs.sh
+./generate-certs.sh portal.example.local
+```
+
+Luego importa cada uno y anota los ARNs:
+
+```bash
+# Certificado servidor ALB → AcmCertificateArn
+aws acm import-certificate \
+  --certificate fileb://certs/output/server.crt \
+  --private-key fileb://certs/output/server.key \
+  --certificate-chain fileb://certs/output/ca.crt \
+  --region us-east-1
+
+# Certificado servidor VPN → ClientVpnServerCertArn
+aws acm import-certificate \
+  --certificate fileb://certs/output/vpn-server.crt \
+  --private-key fileb://certs/output/vpn-server.key \
+  --certificate-chain fileb://certs/output/ca.crt \
+  --region us-east-1
+
+# Certificado cliente VPN → ClientVpnClientCertArn
+aws acm import-certificate \
+  --certificate fileb://certs/output/vpn-client.crt \
+  --private-key fileb://certs/output/vpn-client.key \
+  --certificate-chain fileb://certs/output/ca.crt \
+  --region us-east-1
+```
+
+Actualiza `params.json` con los tres ARNs obtenidos.
+
+### 3. Desplegar el stack
 
 ```bash
 aws cloudformation deploy \
@@ -89,7 +130,7 @@ aws cloudformation deploy \
   --region us-east-1
 ```
 
-### 3. Registrar las IPs del VPC Endpoint en el Target Group
+### 4. Registrar las IPs del VPC Endpoint en el Target Group
 
 El VPC Endpoint Interface crea ENIs con IPs privadas. Estas IPs deben registrarse manualmente en el Target Group del ALB porque CloudFormation no puede resolverlas en tiempo de despliegue.
 
@@ -100,7 +141,7 @@ chmod +x register-targets.sh
 
 > El script obtiene automáticamente las IPs del VPCE y las registra en el Target Group.
 
-### 4. Subir el sitio web al bucket S3
+### 5. Subir el sitio web al bucket S3
 
 ```bash
 chmod +x upload-website.sh
@@ -109,28 +150,38 @@ chmod +x upload-website.sh
 
 Reemplaza `portal.example.local` con tu dominio real.
 
-### 5. Configurar /etc/hosts para resolver el dominio
-
-Una vez desplegado el stack, obtén el DNS name del ALB:
+### 6. Generar el perfil .ovpn y conectarte
 
 ```bash
-aws cloudformation describe-stacks \
-  --stack-name internal-static-website \
-  --region us-east-1 \
-  --query "Stacks[0].Outputs[?OutputKey=='AlbDnsName'].OutputValue" \
-  --output text
+ENDPOINT_ID=$(aws cloudformation describe-stacks \
+  --stack-name internal-static-website --region us-east-1 \
+  --query "Stacks[0].Outputs[?OutputKey=='ClientVpnEndpointId'].OutputValue" \
+  --output text)
+
+chmod +x certs/generate-ovpn.sh
+./certs/generate-ovpn.sh $ENDPOINT_ID us-east-1
 ```
 
-El ALB interno no tiene IP fija pública, pero dentro de tu red privada (VPN/Direct Connect)
-puedes resolver su DNS name. Si necesitas una IP concreta, resuélvela desde dentro del VPC:
+Esto genera `certs/output/client-vpn.ovpn` con los certificados embebidos.
+
+Conectarte desde Linux:
 
 ```bash
-# Desde una instancia EC2 dentro del VPC
+sudo openvpn --config certs/output/client-vpn.ovpn
+```
+
+O importa el `.ovpn` en el [cliente oficial de AWS VPN](https://aws.amazon.com/vpn/client-vpn-download/).
+
+### 7. Configurar /etc/hosts para resolver el dominio
+
+Una vez conectado a la VPN, obtén la IP del ALB resolviéndola desde dentro del VPC (o desde tu máquina ya conectada):
+
+```bash
 dig +short <alb-dns-name>
 # Ejemplo de salida: 10.10.3.45
 ```
 
-Luego agrega la entrada en cada equipo cliente:
+Agrega la entrada en cada equipo cliente:
 
 **Linux / macOS:**
 
@@ -147,19 +198,17 @@ C:\Windows\System32\drivers\etc\hosts
 10.10.3.45   portal.example.local
 ```
 
-> Nota: si el ALB escala o cambia de IPs (poco frecuente en ALBs internos), deberás
-> actualizar la entrada. Para entornos con más usuarios, considera usar un DNS interno
-> (dnsmasq, Unbound, o Route 53 Resolver) en lugar de hosts manuales.
+> Con `SplitTunnel: true` solo el tráfico al VPC va por la VPN, el resto sigue por tu conexión normal.
 
-### 6. Verificar el Target Group
+### 8. Verificar el Target Group
 
 En la consola de AWS, navega a **EC2 → Target Groups** y confirma que los targets aparecen como `healthy`.
 
 > Los health checks usan HTTP:80 con códigos de éxito `200,307,405` porque S3 REST API devuelve 405 para requests sin host header válido.
 
-### 6. Probar el acceso
+### 9. Probar el acceso
 
-Desde un recurso con acceso privado al VPC (EC2, instancia on-premises, etc.):
+Con la VPN activa:
 
 ```bash
 curl -v https://portal.example.local
@@ -184,22 +233,55 @@ curl -v https://portal.example.local
 | `AlbTargetGroup` | `AWS::ElasticLoadBalancingV2::TargetGroup` | Target group tipo IP apuntando al VPCE |
 | `AlbListenerHttps` | `AWS::ElasticLoadBalancingV2::Listener` | Listener HTTPS:443 con certificado ACM |
 | `AlbListenerRuleTrailingSlash` | `AWS::ElasticLoadBalancingV2::ListenerRule` | Redirect `*/` → `/index.html` |
+| `SubnetVpn` | `AWS::EC2::Subnet` | Subnet privada para el Client VPN endpoint |
+| `SgClientVpn` | `AWS::EC2::SecurityGroup` | SG del Client VPN |
+| `ClientVpnEndpoint` | `AWS::EC2::ClientVpnEndpoint` | Client VPN con mutual TLS, split tunnel |
+| `ClientVpnNetworkAssoc` | `AWS::EC2::ClientVpnTargetNetworkAssociation` | Asociación del endpoint a la subnet VPN |
+| `ClientVpnAuthRule` | `AWS::EC2::ClientVpnAuthorizationRule` | Autoriza acceso al CIDR del VPC |
 
 ---
 
 ## Limpieza
 
-Para eliminar todos los recursos:
+Ejecuta los pasos en este orden para no dejar recursos huérfanos.
+
+### 1. Vaciar el bucket S3
+
+CloudFormation no puede eliminar un bucket con contenido:
 
 ```bash
-# 1. Vaciar el bucket S3 primero (CloudFormation no puede eliminar buckets con contenido)
 aws s3 rm s3://portal.example.local --recursive
+```
 
-# 2. Eliminar el stack
+### 2. Eliminar el stack de CloudFormation
+
+```bash
 aws cloudformation delete-stack \
   --stack-name internal-static-website \
   --region us-east-1
 ```
+
+Espera a que el stack termine de eliminarse antes del siguiente paso (los certificados no se pueden borrar mientras el Client VPN los esté usando):
+
+```bash
+aws cloudformation wait stack-delete-complete \
+  --stack-name internal-static-website \
+  --region us-east-1
+```
+
+### 3. Eliminar certificados y limpiar el sistema
+
+```bash
+chmod +x certs/cleanup-certs.sh
+sudo ./certs/cleanup-certs.sh internal-static-website us-east-1
+```
+
+El script hace todo automáticamente:
+- Elimina la CA del store del sistema Linux (`update-ca-certificates`)
+- Lee los ARNs de los 3 certificados directamente desde los parámetros del stack
+- Elimina los 3 certificados de ACM (ALB, servidor VPN, cliente VPN)
+- Borra el directorio `certs/output/` con todos los archivos generados
+- Muestra los comandos exactos para limpiar `/etc/hosts` y la CA en Windows/Firefox
 
 ---
 
