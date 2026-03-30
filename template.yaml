@@ -1,0 +1,391 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  Internal HTTPS Static Website using ALB, S3, and PrivateLink (VPC Endpoint).
+  Incluye recursos de red: VPC, subnets para VPCE y ALB, route tables.
+  Basado en: https://aws.amazon.com/es/blogs/networking-and-content-delivery/hosting-internal-https-static-websites-with-alb-s3-and-privatelink/
+
+Parameters:
+  DomainName:
+    Type: String
+    Description: "FQDN del sitio web (ej: portal.example.com). Debe coincidir con el certificado ACM y el nombre del bucket S3."
+
+  AcmCertificateArn:
+    Type: String
+    Description: "ARN del certificado ACM (debe estar en la misma región y coincidir con DomainName)."
+
+  AllowedCidr:
+    Type: String
+    Default: "10.0.0.0/8"
+    Description: "CIDR de la red interna/on-premises que accederá al ALB."
+
+  HostedZoneId:
+    Type: String
+    Description: "ID de la Hosted Zone privada de Route 53 para el dominio."
+
+  VpcCidr:
+    Type: String
+    Default: "10.10.0.0/16"
+    Description: "CIDR block del VPC."
+
+  SubnetVpce1Cidr:
+    Type: String
+    Default: "10.10.1.0/24"
+    Description: "CIDR subnet VPCE - AZ 1."
+
+  SubnetVpce2Cidr:
+    Type: String
+    Default: "10.10.2.0/24"
+    Description: "CIDR subnet VPCE - AZ 2."
+
+  SubnetAlb1Cidr:
+    Type: String
+    Default: "10.10.3.0/24"
+    Description: "CIDR subnet ALB - AZ 1."
+
+  SubnetAlb2Cidr:
+    Type: String
+    Default: "10.10.4.0/24"
+    Description: "CIDR subnet ALB - AZ 2."
+
+Resources:
+
+  # -------------------------------------------------------
+  # VPC
+  # -------------------------------------------------------
+  Vpc:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: !Ref VpcCidr
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+      Tags:
+        - Key: Name
+          Value: !Sub "${AWS::StackName}-vpc"
+
+  # -------------------------------------------------------
+  # Subnets para el VPC Endpoint (2 AZs)
+  # -------------------------------------------------------
+  SubnetVpce1:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: !Ref SubnetVpce1Cidr
+      AvailabilityZone: !Select [0, !GetAZs ""]
+      MapPublicIpOnLaunch: false
+      Tags:
+        - Key: Name
+          Value: !Sub "${AWS::StackName}-subnet-vpce-az1"
+
+  SubnetVpce2:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: !Ref SubnetVpce2Cidr
+      AvailabilityZone: !Select [1, !GetAZs ""]
+      MapPublicIpOnLaunch: false
+      Tags:
+        - Key: Name
+          Value: !Sub "${AWS::StackName}-subnet-vpce-az2"
+
+  # -------------------------------------------------------
+  # Subnets para el ALB (2 AZs)
+  # -------------------------------------------------------
+  SubnetAlb1:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: !Ref SubnetAlb1Cidr
+      AvailabilityZone: !Select [0, !GetAZs ""]
+      MapPublicIpOnLaunch: false
+      Tags:
+        - Key: Name
+          Value: !Sub "${AWS::StackName}-subnet-alb-az1"
+
+  SubnetAlb2:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: !Ref SubnetAlb2Cidr
+      AvailabilityZone: !Select [1, !GetAZs ""]
+      MapPublicIpOnLaunch: false
+      Tags:
+        - Key: Name
+          Value: !Sub "${AWS::StackName}-subnet-alb-az2"
+
+  # -------------------------------------------------------
+  # Route Tables (privadas — sin IGW, tráfico local únicamente)
+  # -------------------------------------------------------
+  RouteTableVpce:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref Vpc
+      Tags:
+        - Key: Name
+          Value: !Sub "${AWS::StackName}-rt-vpce"
+
+  RouteTableAlb:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref Vpc
+      Tags:
+        - Key: Name
+          Value: !Sub "${AWS::StackName}-rt-alb"
+
+  RtAssocVpce1:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref SubnetVpce1
+      RouteTableId: !Ref RouteTableVpce
+
+  RtAssocVpce2:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref SubnetVpce2
+      RouteTableId: !Ref RouteTableVpce
+
+  RtAssocAlb1:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref SubnetAlb1
+      RouteTableId: !Ref RouteTableAlb
+
+  RtAssocAlb2:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref SubnetAlb2
+      RouteTableId: !Ref RouteTableAlb
+
+  # -------------------------------------------------------
+  # Security Group: VPC Endpoint S3
+  # -------------------------------------------------------
+  SgVpcEndpoint:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: "SG para el VPC Endpoint de S3 - permite trafico desde el ALB"
+      VpcId: !Ref Vpc
+      Tags:
+        - Key: Name
+          Value: !Sub "${AWS::StackName}-sg-vpce-s3"
+
+  SgVpcEndpointIngressHttps:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId: !Ref SgVpcEndpoint
+      IpProtocol: tcp
+      FromPort: 443
+      ToPort: 443
+      SourceSecurityGroupId: !Ref SgAlb
+      Description: "HTTPS desde el ALB"
+
+  SgVpcEndpointIngressHttp:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId: !Ref SgVpcEndpoint
+      IpProtocol: tcp
+      FromPort: 80
+      ToPort: 80
+      SourceSecurityGroupId: !Ref SgAlb
+      Description: "HTTP health checks desde el ALB"
+
+  # -------------------------------------------------------
+  # Security Group: ALB interno
+  # -------------------------------------------------------
+  SgAlb:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: "SG para el ALB interno - permite HTTPS desde la red privada"
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: !Ref AllowedCidr
+          Description: "HTTPS desde red interna/on-premises"
+      Tags:
+        - Key: Name
+          Value: !Sub "${AWS::StackName}-sg-alb"
+
+  # -------------------------------------------------------
+  # S3 Bucket (nombre = DomainName)
+  # -------------------------------------------------------
+  S3Bucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Ref DomainName
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      Tags:
+        - Key: Name
+          Value: !Ref DomainName
+
+  S3BucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref S3Bucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Id: "AllowOnlyVPCE"
+        Statement:
+          - Sid: "Access-to-specific-VPCE-only"
+            Principal: "*"
+            Action: "s3:GetObject"
+            Effect: Allow
+            Resource:
+              - !Sub "arn:aws:s3:::${DomainName}"
+              - !Sub "arn:aws:s3:::${DomainName}/*"
+            Condition:
+              StringEquals:
+                aws:SourceVpce: !Ref S3VpcEndpoint
+
+  # -------------------------------------------------------
+  # VPC Endpoint: S3 Interface (en subnets VPCE)
+  # -------------------------------------------------------
+  S3VpcEndpoint:
+    Type: AWS::EC2::VPCEndpoint
+    Properties:
+      VpcId: !Ref Vpc
+      ServiceName: !Sub "com.amazonaws.${AWS::Region}.s3"
+      VpcEndpointType: Interface
+      PrivateDnsEnabled: false
+      SubnetIds:
+        - !Ref SubnetVpce1
+        - !Ref SubnetVpce2
+      SecurityGroupIds:
+        - !Ref SgVpcEndpoint
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: "*"
+            Action: "*"
+            Resource: "*"
+
+  # -------------------------------------------------------
+  # ALB interno (en subnets ALB)
+  # -------------------------------------------------------
+  InternalAlb:
+    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
+    Properties:
+      Name: !Sub "${AWS::StackName}-internal-alb"
+      Scheme: internal
+      Type: application
+      IpAddressType: ipv4
+      Subnets:
+        - !Ref SubnetAlb1
+        - !Ref SubnetAlb2
+      SecurityGroups:
+        - !Ref SgAlb
+      Tags:
+        - Key: Name
+          Value: !Sub "${AWS::StackName}-internal-alb"
+
+  # -------------------------------------------------------
+  # Target Group (IPs del VPCE — registrar con script post-deploy)
+  # -------------------------------------------------------
+  AlbTargetGroup:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      Name: !Sub "${AWS::StackName}-tg-s3-vpce"
+      VpcId: !Ref Vpc
+      Protocol: HTTPS
+      Port: 443
+      TargetType: ip
+      HealthCheckProtocol: HTTP
+      HealthCheckPort: "80"
+      HealthCheckPath: "/"
+      Matcher:
+        HttpCode: "200,307,405"
+      Tags:
+        - Key: Name
+          Value: !Sub "${AWS::StackName}-tg-s3-vpce"
+
+  # -------------------------------------------------------
+  # ALB Listener HTTPS
+  # -------------------------------------------------------
+  AlbListenerHttps:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      LoadBalancerArn: !Ref InternalAlb
+      Protocol: HTTPS
+      Port: 443
+      Certificates:
+        - CertificateArn: !Ref AcmCertificateArn
+      DefaultActions:
+        - Type: forward
+          TargetGroupArn: !Ref AlbTargetGroup
+
+  # -------------------------------------------------------
+  # Listener Rule: redirect trailing slash -> /index.html
+  # -------------------------------------------------------
+  AlbListenerRuleTrailingSlash:
+    Type: AWS::ElasticLoadBalancingV2::ListenerRule
+    Properties:
+      ListenerArn: !Ref AlbListenerHttps
+      Priority: 1
+      Conditions:
+        - Field: path-pattern
+          Values:
+            - "*/"
+      Actions:
+        - Type: redirect
+          RedirectConfig:
+            Protocol: HTTPS
+            Port: "#{port}"
+            Host: "#{host}"
+            Path: "/#{path}index.html"
+            Query: "#{query}"
+            StatusCode: HTTP_301
+
+  # -------------------------------------------------------
+  # Route 53: Alias record privado -> ALB
+  # -------------------------------------------------------
+  Route53AliasRecord:
+    Type: AWS::Route53::RecordSet
+    Properties:
+      HostedZoneId: !Ref HostedZoneId
+      Name: !Ref DomainName
+      Type: A
+      AliasTarget:
+        DNSName: !GetAtt InternalAlb.DNSName
+        EvaluateTargetHealth: true
+        HostedZoneId: !GetAtt InternalAlb.CanonicalHostedZoneID
+
+Outputs:
+  VpcId:
+    Description: "ID del VPC creado"
+    Value: !Ref Vpc
+
+  SubnetVpce1Id:
+    Description: "Subnet VPCE AZ1"
+    Value: !Ref SubnetVpce1
+
+  SubnetVpce2Id:
+    Description: "Subnet VPCE AZ2"
+    Value: !Ref SubnetVpce2
+
+  SubnetAlb1Id:
+    Description: "Subnet ALB AZ1"
+    Value: !Ref SubnetAlb1
+
+  SubnetAlb2Id:
+    Description: "Subnet ALB AZ2"
+    Value: !Ref SubnetAlb2
+
+  AlbDnsName:
+    Description: "DNS name del ALB interno"
+    Value: !GetAtt InternalAlb.DNSName
+
+  S3BucketName:
+    Description: "Nombre del bucket S3"
+    Value: !Ref S3Bucket
+
+  VpcEndpointId:
+    Description: "ID del VPC Endpoint de S3"
+    Value: !Ref S3VpcEndpoint
+
+  TargetGroupArn:
+    Description: "ARN del Target Group (registrar IPs del VPCE con register-targets.sh)"
+    Value: !Ref AlbTargetGroup

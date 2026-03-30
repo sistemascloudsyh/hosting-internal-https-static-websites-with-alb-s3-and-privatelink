@@ -1,0 +1,38 @@
+[
+  {
+    "ParameterKey": "DomainName",
+    "ParameterValue": "portal.example.com"
+  },
+  {
+    "ParameterKey": "AcmCertificateArn",
+    "ParameterValue": "arn:aws:acm:us-east-1:123456789012:certificate/xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+  },
+  {
+    "ParameterKey": "AllowedCidr",
+    "ParameterValue": "10.0.0.0/8"
+  },
+  {
+    "ParameterKey": "HostedZoneId",
+    "ParameterValue": "ZXXXXXXXXXXXXXXXXXXXXX"
+  },
+  {
+    "ParameterKey": "VpcCidr",
+    "ParameterValue": "10.10.0.0/16"
+  },
+  {
+    "ParameterKey": "SubnetVpce1Cidr",
+    "ParameterValue": "10.10.1.0/24"
+  },
+  {
+    "ParameterKey": "SubnetVpce2Cidr",
+    "ParameterValue": "10.10.2.0/24"
+  },
+  {
+    "ParameterKey": "SubnetAlb1Cidr",
+    "ParameterValue": "10.10.3.0/24"
+  },
+  {
+    "ParameterKey": "SubnetAlb2Cidr",
+    "ParameterValue": "10.10.4.0/24"
+  }
+]
