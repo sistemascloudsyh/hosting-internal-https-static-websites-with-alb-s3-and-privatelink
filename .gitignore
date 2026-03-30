@@ -1,2 +1,4 @@
-.idea/
-.vscode/
+# Claves y certificados generados — NUNCA subir al repositorio
+certs/output/
+*.key
+*.pem

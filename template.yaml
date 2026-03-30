@@ -18,10 +18,6 @@ Parameters:
     Default: "10.0.0.0/8"
     Description: "CIDR de la red interna/on-premises que accederá al ALB."
 
-  HostedZoneId:
-    Type: String
-    Description: "ID de la Hosted Zone privada de Route 53 para el dominio."
-
   VpcCidr:
     Type: String
     Default: "10.10.0.0/16"
@@ -339,19 +335,6 @@ Resources:
             Query: "#{query}"
             StatusCode: HTTP_301
 
-  # -------------------------------------------------------
-  # Route 53: Alias record privado -> ALB
-  # -------------------------------------------------------
-  Route53AliasRecord:
-    Type: AWS::Route53::RecordSet
-    Properties:
-      HostedZoneId: !Ref HostedZoneId
-      Name: !Ref DomainName
-      Type: A
-      AliasTarget:
-        DNSName: !GetAtt InternalAlb.DNSName
-        EvaluateTargetHealth: true
-        HostedZoneId: !GetAtt InternalAlb.CanonicalHostedZoneID
 
 Outputs:
   VpcId:

@@ -38,12 +38,12 @@ Usuarios internos / On-premises
 
 Antes de desplegar, asegúrate de tener:
 
-1. **Certificado ACM** importado o emitido en la región destino, para el dominio `portal.example.com`.
-2. **Conectividad privada** al VPC: Direct Connect, Site-to-Site VPN o Client VPN (para enrutar tráfico hacia las subnets del ALB).
-3. **Hosted Zone privada** en Route 53 para tu dominio.
-4. **AWS CLI** configurado con permisos suficientes (`AdministratorAccess` o política equivalente).
+1. **Certificado ACM** importado — generado con `certs/generate-certs.sh` (ver `certs/README-certs.md`).
+2. **Conectividad privada** al VPC: Direct Connect, Site-to-Site VPN o Client VPN.
+3. **AWS CLI** configurado con permisos suficientes.
 
 > El VPC, subnets, route tables, security groups y bucket S3 son creados automáticamente por el template.
+> No se usa Route 53 — la resolución DNS se maneja via `/etc/hosts` (ver Paso 5).
 
 ---
 
@@ -69,10 +69,9 @@ Abre `params.json` y reemplaza los valores con los tuyos:
 
 | Parámetro | Descripción |
 |---|---|
-| `DomainName` | FQDN del sitio (ej: `portal.example.com`) |
-| `AcmCertificateArn` | ARN del certificado ACM |
+| `DomainName` | FQDN del sitio (ej: `portal.example.local`) |
+| `AcmCertificateArn` | ARN del certificado ACM importado |
 | `AllowedCidr` | CIDR de la red interna que accede al ALB |
-| `HostedZoneId` | ID de la Hosted Zone privada de Route 53 |
 | `VpcCidr` | CIDR del VPC (default: `10.10.0.0/16`) |
 | `SubnetVpce1Cidr` | Subnet VPCE AZ1 (default: `10.10.1.0/24`) |
 | `SubnetVpce2Cidr` | Subnet VPCE AZ2 (default: `10.10.2.0/24`) |
