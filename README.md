@@ -184,7 +184,6 @@ curl -v https://portal.example.com
 | `AlbTargetGroup` | `AWS::ElasticLoadBalancingV2::TargetGroup` | Target group tipo IP apuntando al VPCE |
 | `AlbListenerHttps` | `AWS::ElasticLoadBalancingV2::Listener` | Listener HTTPS:443 con certificado ACM |
 | `AlbListenerRuleTrailingSlash` | `AWS::ElasticLoadBalancingV2::ListenerRule` | Redirect `*/` → `/index.html` |
-| `Route53AliasRecord` | `AWS::Route53::RecordSet` | Alias A record privado → ALB |
 
 ---
 
