@@ -109,7 +109,49 @@ chmod +x upload-website.sh
 
 Reemplaza `portal.example.com` con tu dominio real.
 
-### 5. Verificar el Target Group
+### 5. Configurar /etc/hosts para resolver el dominio
+
+Una vez desplegado el stack, obtén el DNS name del ALB:
+
+```bash
+aws cloudformation describe-stacks \
+  --stack-name internal-static-website \
+  --region us-east-1 \
+  --query "Stacks[0].Outputs[?OutputKey=='AlbDnsName'].OutputValue" \
+  --output text
+```
+
+El ALB interno no tiene IP fija pública, pero dentro de tu red privada (VPN/Direct Connect)
+puedes resolver su DNS name. Si necesitas una IP concreta, resuélvela desde dentro del VPC:
+
+```bash
+# Desde una instancia EC2 dentro del VPC
+dig +short <alb-dns-name>
+# Ejemplo de salida: 10.10.3.45
+```
+
+Luego agrega la entrada en cada equipo cliente:
+
+**Linux / macOS:**
+
+```bash
+sudo nano /etc/hosts
+# Agrega:
+10.10.3.45   portal.example.local
+```
+
+**Windows** — edita como Administrador:
+```
+C:\Windows\System32\drivers\etc\hosts
+# Agrega:
+10.10.3.45   portal.example.local
+```
+
+> Nota: si el ALB escala o cambia de IPs (poco frecuente en ALBs internos), deberás
+> actualizar la entrada. Para entornos con más usuarios, considera usar un DNS interno
+> (dnsmasq, Unbound, o Route 53 Resolver) en lugar de hosts manuales.
+
+### 6. Verificar el Target Group
 
 En la consola de AWS, navega a **EC2 → Target Groups** y confirma que los targets aparecen como `healthy`.
 
