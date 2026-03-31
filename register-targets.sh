@@ -1,5 +1,5 @@
 #!/bin/bash
-# Script para registrar las IPs del VPC Endpoint en el Target Group del ALB.
+# Registra las IPs del VPC Endpoint en el Target Group del ALB.
 # Ejecutar DESPUÉS del despliegue del stack CloudFormation.
 #
 # Uso: ./register-targets.sh <stack-name> <region>
@@ -26,10 +26,19 @@ TG_ARN=$(aws cloudformation describe-stacks \
 echo "==> VPC Endpoint ID: $VPCE_ID"
 echo "==> Target Group ARN: $TG_ARN"
 
-echo "==> Obteniendo IPs del VPC Endpoint..."
-VPCE_IPS=$(aws ec2 describe-network-interfaces \
+echo "==> Obteniendo ENI IDs del VPC Endpoint..."
+ENI_IDS=$(aws ec2 describe-vpc-endpoints \
+  --vpc-endpoint-ids "$VPCE_ID" \
   --region "$REGION" \
-  --filters "Name=vpc-endpoint-id,Values=$VPCE_ID" \
+  --query "VpcEndpoints[0].NetworkInterfaceIds[]" \
+  --output text)
+
+echo "==> ENI IDs: $ENI_IDS"
+
+echo "==> Obteniendo IPs privadas de las ENIs..."
+VPCE_IPS=$(aws ec2 describe-network-interfaces \
+  --network-interface-ids $ENI_IDS \
+  --region "$REGION" \
   --query "NetworkInterfaces[*].PrivateIpAddress" \
   --output text)
 

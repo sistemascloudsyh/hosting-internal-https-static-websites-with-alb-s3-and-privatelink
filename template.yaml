@@ -46,7 +46,12 @@ Parameters:
   SubnetVpnCidr:
     Type: String
     Default: "10.10.5.0/24"
-    Description: "CIDR subnet para el Client VPN endpoint (una AZ es suficiente)."
+    Description: "CIDR subnet Client VPN - AZ 1."
+
+  SubnetVpn2Cidr:
+    Type: String
+    Default: "10.10.6.0/24"
+    Description: "CIDR subnet Client VPN - AZ 2."
 
   ClientVpnCidr:
     Type: String
@@ -102,7 +107,7 @@ Resources:
           Value: !Sub "${AWS::StackName}-subnet-vpce-az2"
 
   # -------------------------------------------------------
-  # Subnet para el Client VPN (1 AZ es suficiente)
+  # Subnets para el Client VPN (2 AZs — alta disponibilidad)
   # -------------------------------------------------------
   SubnetVpn:
     Type: AWS::EC2::Subnet
@@ -113,7 +118,18 @@ Resources:
       MapPublicIpOnLaunch: false
       Tags:
         - Key: Name
-          Value: !Sub "${AWS::StackName}-subnet-vpn"
+          Value: !Sub "${AWS::StackName}-subnet-vpn-az1"
+
+  SubnetVpn2:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: !Ref SubnetVpn2Cidr
+      AvailabilityZone: !Select [1, !GetAZs ""]
+      MapPublicIpOnLaunch: false
+      Tags:
+        - Key: Name
+          Value: !Sub "${AWS::StackName}-subnet-vpn-az2"
 
   RouteTableVpn:
     Type: AWS::EC2::RouteTable
@@ -127,6 +143,12 @@ Resources:
     Type: AWS::EC2::SubnetRouteTableAssociation
     Properties:
       SubnetId: !Ref SubnetVpn
+      RouteTableId: !Ref RouteTableVpn
+
+  RtAssocVpn2:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref SubnetVpn2
       RouteTableId: !Ref RouteTableVpn
 
   # -------------------------------------------------------
@@ -179,16 +201,19 @@ Resources:
         - !Ref SgClientVpn
       TransportProtocol: udp
       VpnPort: 443
-      Tags:
-        - Key: Name
-          Value: !Sub "${AWS::StackName}-client-vpn"
 
-  # Asociar el endpoint a la subnet VPN
+  # Asociar el endpoint a las 2 subnets VPN (alta disponibilidad)
   ClientVpnNetworkAssoc:
     Type: AWS::EC2::ClientVpnTargetNetworkAssociation
     Properties:
       ClientVpnEndpointId: !Ref ClientVpnEndpoint
       SubnetId: !Ref SubnetVpn
+
+  ClientVpnNetworkAssoc2:
+    Type: AWS::EC2::ClientVpnTargetNetworkAssociation
+    Properties:
+      ClientVpnEndpointId: !Ref ClientVpnEndpoint
+      SubnetId: !Ref SubnetVpn2
 
   # Autorizar a los clientes VPN a acceder al CIDR del VPC
   ClientVpnAuthRule:
@@ -494,5 +519,9 @@ Outputs:
     Value: !Ref ClientVpnEndpoint
 
   SubnetVpnId:
-    Description: "Subnet del Client VPN"
+    Description: "Subnet Client VPN AZ1"
     Value: !Ref SubnetVpn
+
+  SubnetVpn2Id:
+    Description: "Subnet Client VPN AZ2"
+    Value: !Ref SubnetVpn2

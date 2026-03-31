@@ -5,7 +5,7 @@
   },
   {
     "ParameterKey": "AcmCertificateArn",
-    "ParameterValue": "arn:aws:acm:us-east-1:123456789012:certificate/xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+    "ParameterValue": "arn:aws:acm:us-east-1:588738574413:certificate/2333c332-5e32-44e8-8d4b-edcb5790809e"
   },
   {
     "ParameterKey": "AllowedCidr",
@@ -36,15 +36,19 @@
     "ParameterValue": "10.10.5.0/24"
   },
   {
+    "ParameterKey": "SubnetVpn2Cidr",
+    "ParameterValue": "10.10.6.0/24"
+  },
+  {
     "ParameterKey": "ClientVpnCidr",
     "ParameterValue": "10.20.0.0/22"
   },
   {
     "ParameterKey": "ClientVpnServerCertArn",
-    "ParameterValue": "arn:aws:acm:us-east-1:123456789012:certificate/SERVER-CERT-ARN"
+    "ParameterValue": "arn:aws:acm:us-east-1:588738574413:certificate/3a0d01ee-256a-42d8-a4e1-7ecd95c6da88"
   },
   {
     "ParameterKey": "ClientVpnClientCertArn",
-    "ParameterValue": "arn:aws:acm:us-east-1:123456789012:certificate/CLIENT-CERT-ARN"
+    "ParameterValue": "arn:aws:acm:us-east-1:588738574413:certificate/b1a01a16-c892-446f-a23b-2f56bb58e6da"
   }
 ]
